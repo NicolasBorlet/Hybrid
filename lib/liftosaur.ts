@@ -95,6 +95,70 @@ export async function getCachedLiftosaurWorkouts(
   }
 }
 
+export type ParsedExercise = {
+  name: string;
+  sets: {
+    reps: string;
+    weight: string;
+    isWarmup: boolean;
+  }[];
+};
+
+export function parseLiftosaurExercises(exercises: string): ParsedExercise[] {
+  if (!exercises) return [];
+
+  const result: ParsedExercise[] = [];
+  const lines = exercises.split("\n").map((l) => l.trim()).filter(Boolean);
+
+  for (const line of lines) {
+    // Split by " / " but handle exercise names with commas
+    const parts = line.split(" / ");
+    if (parts.length < 2) continue;
+
+    const name = parts[0].trim();
+    const setsPart = parts.slice(1).join(" / ").trim();
+
+    const sets: ParsedExercise["sets"] = [];
+    let isWarmup = false;
+
+    // Split by comma, but handle warmup section
+    const segments = setsPart.split(",").map((s) => s.trim());
+
+    for (const segment of segments) {
+      if (segment.startsWith("warmup:")) {
+        isWarmup = true;
+        const warmupSets = segment.replace("warmup:", "").trim();
+        const warmupSegments = warmupSets.split(",").map((s) => s.trim());
+        for (const ws of warmupSegments) {
+          const parsed = parseSetString(ws);
+          if (parsed) sets.push({ ...parsed, isWarmup: true });
+        }
+        isWarmup = false;
+      } else {
+        const parsed = parseSetString(segment);
+        if (parsed) sets.push({ ...parsed, isWarmup: false });
+      }
+    }
+
+    if (sets.length > 0) {
+      result.push({ name, sets });
+    }
+  }
+
+  return result;
+}
+
+function parseSetString(s: string): { reps: string; weight: string } | null {
+  // Format: "2x6 30kg" or "3x6|6 14kg"
+  const match = s.match(/^(\d+)x([\d|]+)\s*(.*)$/);
+  if (!match) return null;
+
+  return {
+    reps: match[2],
+    weight: match[3] || "",
+  };
+}
+
 export function normalizeLiftosaurWorkout(w: LiftosaurWorkout) {
   return {
     id: `liftosaur:${w.id}`,

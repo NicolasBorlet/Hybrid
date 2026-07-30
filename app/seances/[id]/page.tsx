@@ -11,6 +11,8 @@ import {
   sportColor,
   sportLabel,
 } from "@/lib/format";
+import { ExerciseList } from "@/components/ExerciseList";
+import { parseLiftosaurExercises } from "@/lib/liftosaur";
 
 export default function WorkoutDetail({
   params,
@@ -41,6 +43,13 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
     { label: "Date", value: fmtDate(w.date) },
   ];
 
+  // Parse exercises for strength workouts
+  let parsedExercises = null;
+  if (w.sport === "strength" && w.raw && typeof w.raw === "object" && "exercises" in w.raw) {
+    const exercises = String(w.raw.exercises || "");
+    parsedExercises = parseLiftosaurExercises(exercises);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -67,6 +76,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           </div>
         ))}
       </div>
+
+      {parsedExercises && <ExerciseList exercises={parsedExercises} />}
 
       <div className="card p-5">
         <span className="tag">Avis du coach</span>
