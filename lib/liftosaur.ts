@@ -100,6 +100,7 @@ export type ParsedExercise = {
   sets: {
     reps: string;
     weight: string;
+    sets?: string;
     isWarmup: boolean;
   }[];
 };
@@ -148,15 +149,42 @@ export function parseLiftosaurExercises(exercises: string): ParsedExercise[] {
   return result;
 }
 
-function parseSetString(s: string): { reps: string; weight: string } | null {
+function parseSetString(s: string): { reps: string; weight: string; sets: string } | null {
   // Format: "2x6 30kg" or "3x6|6 14kg"
   const match = s.match(/^(\d+)x([\d|]+)\s*(.*)$/);
   if (!match) return null;
 
   return {
+    sets: match[1],
     reps: match[2],
     weight: match[3] || "",
   };
+}
+
+/**
+ * Extrait une valeur numérique + unité d'un poids Liftosaur (« 30kg », « 185lb »,
+ * « 42.5 kg », « bw », « bw+10kg »). Renvoie null si aucun poids exploitable
+ * (poids de corps seul, vide). L'unité par défaut est le kg quand un nombre est
+ * présent sans suffixe reconnu.
+ */
+export function parseWeight(
+  weight: string | undefined | null,
+): { value: number; unit: "kg" | "lb" } | null {
+  if (!weight) return null;
+  const m = weight.match(/(-?\d+(?:[.,]\d+)?)\s*(kg|lb)?/i);
+  if (!m) return null;
+  const value = Number(m[1].replace(",", "."));
+  if (!Number.isFinite(value)) return null;
+  const unit = (m[2]?.toLowerCase() as "kg" | "lb" | undefined) ?? "kg";
+  return { value, unit };
+}
+
+/** Premier compte de reps d'une expression « 6 » ou « 6|6|8 ». */
+export function parseReps(reps: string | undefined | null): number | null {
+  if (!reps) return null;
+  const first = reps.split("|")[0];
+  const n = Number(first);
+  return Number.isFinite(n) ? n : null;
 }
 
 export function normalizeLiftosaurWorkout(w: LiftosaurWorkout) {

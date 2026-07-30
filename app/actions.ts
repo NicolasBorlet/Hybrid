@@ -3,7 +3,13 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { db, ensureSchema } from "@/lib/db";
-import { checkins, coachAdvices, profile, workouts } from "@/lib/db/schema";
+import {
+  checkins,
+  coachAdvices,
+  exerciseSets,
+  profile,
+  workouts,
+} from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { TAG_LIFTOSAUR, TAG_STRAVA } from "@/lib/cache-tags";
 import {
@@ -18,6 +24,7 @@ import {
 } from "@/lib/liftosaur";
 import { normalizeSwimImport, parseFitSwim } from "@/lib/fit";
 import { upsertWorkouts } from "@/lib/sync";
+import { storeExerciseSetsFor } from "@/lib/exercises";
 import { generateGlobalReview, generatePostSessionAdvice } from "@/lib/coach";
 
 /**
@@ -53,6 +60,14 @@ export async function syncData(force = false) {
 
   const inserted = await upsertWorkouts(normalized);
 
+  // Détail des exercices (poids par exercice) pour les nouvelles séances muscu,
+  // afin d'alimenter la page Progression.
+  try {
+    await storeExerciseSetsFor(inserted);
+  } catch {
+    // dérivé optionnel : ne fait pas échouer la synchro.
+  }
+
   // Mode A pour chaque nouvelle séance détectée (§3.1).
   for (const w of inserted) {
     try {
@@ -64,6 +79,7 @@ export async function syncData(force = false) {
 
   revalidatePath("/");
   revalidatePath("/seances");
+  revalidatePath("/progression");
   return { synced: normalized.length, added: inserted.length };
 }
 
@@ -143,7 +159,9 @@ export async function exportData(): Promise<string> {
 export async function deleteWorkout(id: string) {
   await ensureSchema();
   await db.delete(coachAdvices).where(eq(coachAdvices.workoutId, id));
+  await db.delete(exerciseSets).where(eq(exerciseSets.workoutId, id));
   await db.delete(workouts).where(eq(workouts.id, id));
   revalidatePath("/");
   revalidatePath("/seances");
+  revalidatePath("/progression");
 }

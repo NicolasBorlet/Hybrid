@@ -25,6 +25,29 @@ export const workouts = sqliteTable("workouts", {
     .default(sql`(unixepoch())`),
 });
 
+/**
+ * Détail structuré des exercices de muscu, extrait du texte brut Liftosaur au
+ * moment de la synchro (§2.3). On aplatit chaque ligne d'exercice en une entrée
+ * avec un poids *numérique* + unité, ce qui permet de tracer l'évolution du
+ * poids par exercice dans le temps (page Progression). `date` est dénormalisée
+ * depuis la séance pour tracer/filtrer sans jointure.
+ */
+export const exerciseSets = sqliteTable("exercise_sets", {
+  id: text("id").primaryKey(),
+  workoutId: text("workout_id").notNull(),
+  exercise: text("exercise").notNull(), // nom normalisé de l'exercice
+  date: integer("date", { mode: "timestamp" }).notNull(),
+  setIndex: integer("set_index").notNull(), // ordre de la ligne dans la séance
+  reps: integer("reps"), // premier compte de reps (ex. "6|6" → 6)
+  sets: integer("sets"), // nb de séries de la ligne (ex. "3x6" → 3)
+  weight: real("weight"), // valeur numérique du poids
+  unit: text("unit", { enum: ["kg", "lb"] }), // unité d'origine
+  isWarmup: integer("is_warmup", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
 /** Avis du coach IA rattaché à une séance (Mode A) ou global (Mode B), §3. */
 export const coachAdvices = sqliteTable("coach_advices", {
   id: text("id").primaryKey(),
@@ -75,3 +98,5 @@ export const checkins = sqliteTable("checkins", {
 export type Workout = typeof workouts.$inferSelect;
 export type CoachAdvice = typeof coachAdvices.$inferSelect;
 export type Connection = typeof connections.$inferSelect;
+export type ExerciseSet = typeof exerciseSets.$inferSelect;
+export type NewExerciseSet = typeof exerciseSets.$inferInsert;
