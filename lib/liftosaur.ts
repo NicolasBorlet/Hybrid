@@ -32,8 +32,7 @@ export async function getCachedLiftosaurWorkouts(
   cacheLife({ stale: ttl, revalidate: ttl, expire: ttl * 6 });
   cacheTag(TAG_LIFTOSAUR);
 
-  const base =
-    process.env.LIFTOSAUR_API_URL || "https://www.liftosaur.com/api/history";
+  const base = process.env.LIFTOSAUR_API_URL!;
   try {
     const res = await fetch(base, {
       headers: { Authorization: `Bearer ${apiKey}` },

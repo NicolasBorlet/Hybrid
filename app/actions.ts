@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { db, ensureSchema } from "@/lib/db";
-import { checkins, profile, workouts } from "@/lib/db/schema";
+import { checkins, coachAdvices, profile, workouts } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { TAG_LIFTOSAUR, TAG_STRAVA } from "@/lib/cache-tags";
 import {
   getCachedStravaActivities,
@@ -136,4 +137,13 @@ export async function exportData(): Promise<string> {
     null,
     2,
   );
+}
+
+/** Suppression d'une séance (avec ses avis coach associés). */
+export async function deleteWorkout(id: string) {
+  await ensureSchema();
+  await db.delete(coachAdvices).where(eq(coachAdvices.workoutId, id));
+  await db.delete(workouts).where(eq(workouts.id, id));
+  revalidatePath("/");
+  revalidatePath("/seances");
 }
