@@ -1,0 +1,77 @@
+import { sql } from "drizzle-orm";
+import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+/**
+ * Modèle de données = cache/miroir des données externes + agrégats (spec §1.6).
+ * Aucune saisie de séance : on reflète Strava / Liftosaur / imports .fit.
+ */
+
+/** Séance (wrapper générique, §1.1). `source` + `externalId` dédupliquent. */
+export const workouts = sqliteTable("workouts", {
+  id: text("id").primaryKey(),
+  source: text("source", {
+    enum: ["strava", "liftosaur", "swim_fit_import"],
+  }).notNull(),
+  externalId: text("external_id").notNull(),
+  sport: text("sport").notNull(), // run | swim | strength | ride ...
+  date: integer("date", { mode: "timestamp" }).notNull(),
+  durationSec: integer("duration_sec"),
+  distanceM: real("distance_m"),
+  name: text("name"),
+  // Charge utile brute renvoyée par la source, pour le Mode A du coach (§3.1).
+  raw: text("raw", { mode: "json" }),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+/** Avis du coach IA rattaché à une séance (Mode A) ou global (Mode B), §3. */
+export const coachAdvices = sqliteTable("coach_advices", {
+  id: text("id").primaryKey(),
+  mode: text("mode", { enum: ["post_session", "global"] }).notNull(),
+  workoutId: text("workout_id"),
+  model: text("model"),
+  content: text("content").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+/** Tokens OAuth / clés API — côté serveur uniquement (§2.2, §2.3, §4.3). */
+export const connections = sqliteTable("connections", {
+  provider: text("provider").primaryKey(), // strava | liftosaur
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  expiresAt: integer("expires_at"), // epoch seconds
+  externalId: text("external_id"), // athlete id Strava
+  meta: text("meta", { mode: "json" }),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+/** Profil + check-in récup/contexte : seule vraie saisie manuelle (§1.1). */
+export const profile = sqliteTable("profile", {
+  id: text("id").primaryKey().default("me"),
+  goals: text("goals"),
+  levelBySport: text("level_by_sport", { mode: "json" }),
+  constraints: text("constraints"),
+  hrMax: integer("hr_max"),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+/** Quick check-in récup (sommeil, fatigue, courbatures), §1.1. */
+export const checkins = sqliteTable("checkins", {
+  id: text("id").primaryKey(),
+  date: integer("date", { mode: "timestamp" }).notNull(),
+  sleepHours: real("sleep_hours"),
+  fatigue: integer("fatigue"), // 1-5
+  soreness: integer("soreness"), // 1-5
+  note: text("note"),
+});
+
+export type Workout = typeof workouts.$inferSelect;
+export type CoachAdvice = typeof coachAdvices.$inferSelect;
+export type Connection = typeof connections.$inferSelect;

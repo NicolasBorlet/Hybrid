@@ -1,65 +1,159 @@
-import Image from "next/image";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import Link from "next/link";
+import SyncButton from "@/components/SyncButton";
+import { listWorkouts } from "@/lib/sync";
+import { listAdvices } from "@/lib/coach";
+import { currentWeekSummary } from "@/lib/aggregates";
+import { getStravaConnection, stravaConfigured } from "@/lib/strava";
+import { liftosaurConfigured } from "@/lib/liftosaur";
+import { coachConfigured } from "@/lib/coach";
+import {
+  fmtDistance,
+  fmtDuration,
+  sportColor,
+  sportLabel,
+  timeAgo,
+} from "@/lib/format";
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Cette semaine</h1>
+          <p className="text-sm" style={{ color: "var(--muted)" }}>
+            Résumé toutes sources confondues.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+        <SyncButton />
+      </div>
+
+      <Suspense fallback={<Skeleton h={96} />}>
+        <WeekSummary />
+      </Suspense>
+
+      <Suspense fallback={<Skeleton h={70} />}>
+        <Connections />
+      </Suspense>
+
+      <Suspense fallback={<Skeleton h={120} />}>
+        <LastAdvice />
+      </Suspense>
     </div>
+  );
+}
+
+async function WeekSummary() {
+  await connection(); // données par requête (miroir DB + heure courante)
+  const items = await listWorkouts();
+  const s = currentWeekSummary(items);
+  const tiles = [
+    { label: "Séances", value: String(s.count) },
+    { label: "Volume", value: fmtDuration(s.totalDurationSec) },
+    { label: "Distance", value: fmtDistance(s.totalDistanceM) },
+  ];
+  return (
+    <div>
+      <div className="grid grid-cols-3 gap-3">
+        {tiles.map((t) => (
+          <div key={t.label} className="card p-4">
+            <div className="text-xs uppercase tracking-wide" style={{ color: "var(--muted)" }}>
+              {t.label}
+            </div>
+            <div className="mt-1 text-2xl font-bold">{t.value}</div>
+          </div>
+        ))}
+      </div>
+      {Object.keys(s.bySport).length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {Object.entries(s.bySport).map(([sport, n]) => (
+            <span key={sport} className="tag">
+              <span className="dot" style={{ background: sportColor(sport) }} />
+              {sportLabel(sport)} · {n}
+            </span>
+          ))}
+        </div>
+      )}
+      {items.length === 0 && (
+        <p className="mt-3 text-sm" style={{ color: "var(--muted)" }}>
+          Aucune séance encore. Clique sur « Rafraîchir » après avoir connecté
+          Strava, ou importe un .fit depuis <Link href="/profil" className="underline">Profil</Link>.
+        </p>
+      )}
+    </div>
+  );
+}
+
+async function Connections() {
+  await connection();
+  const strava = await getStravaConnection();
+  const rows = [
+    {
+      name: "Strava",
+      ok: Boolean(strava?.refreshToken),
+      hint: !stravaConfigured()
+        ? "clés OAuth manquantes"
+        : strava?.refreshToken
+          ? `dernière synchro ${timeAgo(strava.updatedAt)}`
+          : "non connecté",
+    },
+    {
+      name: "Liftosaur",
+      ok: liftosaurConfigured(),
+      hint: liftosaurConfigured() ? "clé API configurée" : "clé API manquante",
+    },
+    {
+      name: "Coach IA",
+      ok: coachConfigured(),
+      hint: coachConfigured() ? "actif" : "clé Anthropic manquante",
+    },
+  ];
+  return (
+    <div className="card p-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {rows.map((r) => (
+          <div key={r.name} className="flex items-center gap-2">
+            <span
+              className="dot"
+              style={{ background: r.ok ? "var(--accent)" : "var(--muted)" }}
+            />
+            <span className="font-semibold">{r.name}</span>
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              {r.hint}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+async function LastAdvice() {
+  await connection();
+  const advices = await listAdvices();
+  const last = advices[0];
+  if (!last) return null;
+  return (
+    <div className="card p-5">
+      <div className="flex items-center justify-between">
+        <span className="tag">Dernier avis du coach</span>
+        <Link href="/coach" className="text-sm underline" style={{ color: "var(--muted)" }}>
+          Tout voir
+        </Link>
+      </div>
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">
+        {last.content}
+      </p>
+    </div>
+  );
+}
+
+function Skeleton({ h }: { h: number }) {
+  return (
+    <div
+      className="card animate-pulse"
+      style={{ height: h, background: "var(--surface-2)" }}
+    />
   );
 }
