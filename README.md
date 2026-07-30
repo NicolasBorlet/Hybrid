@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Hybrid — appli multisport + coach IA
 
-## Getting Started
+Lecture seule de vos séances (Strava, Liftosaur, import `.fit` Swim.com),
+stockage local, et un coach IA greffé par-dessus. Aucune saisie de séance :
+l'app reflète des données externes et calcule des agrégats. Voir les specs
+d'origine pour le périmètre complet.
 
-First, run the development server:
+## Architecture de rendu & cache
+
+- **SSR partout** : chaque page est rendue dynamiquement à la requête (Partial
+  Prerendering — shell statique + contenu streamé côté serveur). Pas de SSG.
+- **Cache court au niveau de la donnée** pour les APIs externes (surtout Strava,
+  §2.2). On utilise le **Data Cache de Next.js 16** (`cacheComponents` +
+  directive `use cache` + `cacheLife` + `cacheTag`) : la réponse Strava est
+  considérée valide `STRAVA_CACHE_TTL` secondes. La page lit cette donnée en
+  cache au lieu de retaper l'API à chaque affichage → respect des rate limits.
+- **Bouton « Rafraîchir »** : force un `updateTag(...)` qui expire
+  immédiatement le cache, puis retape l'API et stocke les nouvelles séances
+  (déclenchant le Mode A du coach). Le simple chargement de page sert la
+  version cachée.
+
+Pièces clés :
+
+| Fichier | Rôle |
+|---|---|
+| `lib/strava.ts` | OAuth2 lecture seule + `getCachedStravaActivities` (`use cache`) |
+| `lib/liftosaur.ts` | Lecture cachée de la clé API perso (Bearer, GET) |
+| `lib/fit.ts` | Parsing `.fit` serveur (Swim.com) |
+| `lib/coach.ts` | Coach IA — Mode A (Haiku) / Mode B (Opus) |
+| `lib/aggregates.ts` | Agrégats hebdo (payload stable pour le Mode B) |
+| `app/actions.ts` | Server actions : sync, import, export, bilan |
+| `proxy.ts` | Protection d'accès par mot de passe (§4.3) |
+
+## Démarrage
 
 ```bash
+cp .env.example .env.local   # renseigner les clés
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Toutes les intégrations sont optionnelles et dégradent proprement : sans clé,
+la source correspondante affiche « non configuré » et l'app reste utilisable.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Variables d'environnement
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Voir `.env.example`. En résumé : `APP_PASSWORD` (accès), `DATABASE_URL`
+(SQLite/Turso), les clés Strava OAuth + `STRAVA_CACHE_TTL`, `LIFTOSAUR_API_KEY`,
+et `ANTHROPIC_API_KEY` (+ modèles du coach). Tokens et clés restent **côté
+serveur**, jamais exposés au navigateur.
 
-## Learn More
+## Base de données
 
-To learn more about Next.js, take a look at the following resources:
+SQLite via `@libsql/client` (fichier local en dev, Turso en prod), mappé avec
+Drizzle ORM. Les tables sont créées de façon idempotente au premier accès
+(`ensureSchema`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `npm run dev` — développement
+- `npm run build` / `npm run start` — production
+- `npm run lint` — ESLint
