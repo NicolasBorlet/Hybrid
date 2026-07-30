@@ -16,8 +16,43 @@ export type LiftosaurWorkout = {
   startTime?: number; // epoch ms
   programName?: string;
   dayName?: string;
+  durationSec?: number;
   exercises?: unknown;
 };
+
+/**
+ * Un record d'historique renvoyé par l'API : { id, text }, où `text` est un
+ * « Liftoscript Workout » (format texte compact), pas du JSON structuré.
+ * Ex. : `2026-03-01T10:00:00Z / program: "5/3/1" / dayName: "Squat Day" /
+ * week: 1 / duration: 3600s / exercises: {\n  Squat / 3x5 185lb\n}`.
+ */
+type LiftosaurHistoryRecord = { id?: number | string; text?: string };
+
+/**
+ * Parse l'en-tête d'un Liftoscript Workout pour en extraire les métadonnées
+ * (date, programme, jour, durée). On ne cherche pas à décoder chaque exercice —
+ * on conserve le texte brut dans `exercises` pour l'affichage / le coach.
+ */
+function parseLiftoscriptWorkout(text: string): Omit<LiftosaurWorkout, "id"> {
+  // Le premier segment (avant le premier " / ") est une date ISO.
+  const firstSegment = text.split(" / ")[0]?.trim();
+  const ts = firstSegment ? Date.parse(firstSegment) : NaN;
+
+  const program = text.match(/\bprogram:\s*"([^"]*)"/)?.[1];
+  const dayName = text.match(/\bdayName:\s*"([^"]*)"/)?.[1];
+  const duration = text.match(/\bduration:\s*(\d+(?:\.\d+)?)s/)?.[1];
+
+  // Bloc exercices : tout ce qui est entre les accolades après `exercises:`.
+  const exercises = text.match(/exercises:\s*{([\s\S]*)}/)?.[1]?.trim();
+
+  return {
+    startTime: Number.isNaN(ts) ? undefined : ts,
+    programName: program || undefined,
+    dayName: dayName || undefined,
+    durationSec: duration ? Math.round(Number(duration)) : undefined,
+    exercises: exercises || text,
+  };
+}
 
 /**
  * Lecture cachée des séances Liftosaur (même logique de Data Cache que Strava :
@@ -32,29 +67,28 @@ export async function getCachedLiftosaurWorkouts(
   cacheLife({ stale: ttl, revalidate: ttl, expire: ttl * 6 });
   cacheTag(TAG_LIFTOSAUR);
 
+  // Base API v1 documentée. On demande le maximum de records par page (200).
   const base =
-    process.env.LIFTOSAUR_API_URL || "https://www.liftosaur.com/api/history";
+    process.env.LIFTOSAUR_API_URL || "https://www.liftosaur.com/api/v1/history";
   try {
-    const res = await fetch(base, {
+    const url = new URL(base);
+    if (!url.searchParams.has("limit")) url.searchParams.set("limit", "200");
+
+    const res = await fetch(url, {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     if (!res.ok) return [];
-    const data = await res.json();
-    const list: unknown[] = Array.isArray(data)
-      ? data
-      : Array.isArray((data as { history?: unknown[] })?.history)
-        ? (data as { history: unknown[] }).history
-        : [];
-    return list.map((w, i) => {
-      const obj = (w ?? {}) as Record<string, unknown>;
-      return {
-        id: String(obj.id ?? obj.startTime ?? i),
-        startTime: typeof obj.startTime === "number" ? obj.startTime : undefined,
-        programName:
-          typeof obj.programName === "string" ? obj.programName : undefined,
-        dayName: typeof obj.dayName === "string" ? obj.dayName : undefined,
-        exercises: obj.exercises,
-      };
+    const json = (await res.json()) as {
+      data?: { records?: LiftosaurHistoryRecord[] };
+    };
+    const records = Array.isArray(json?.data?.records)
+      ? json.data!.records!
+      : [];
+
+    return records.map((rec, i) => {
+      const id = String(rec?.id ?? i);
+      const text = typeof rec?.text === "string" ? rec.text : "";
+      return { id, ...parseLiftoscriptWorkout(text) };
     });
   } catch {
     return [];
@@ -68,7 +102,7 @@ export function normalizeLiftosaurWorkout(w: LiftosaurWorkout) {
     externalId: String(w.id),
     sport: "strength",
     date: new Date(w.startTime ?? Date.now()),
-    durationSec: null,
+    durationSec: w.durationSec ?? null,
     distanceM: null,
     name: w.dayName || w.programName || "Séance muscu",
     raw: w as unknown,
