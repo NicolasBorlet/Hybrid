@@ -174,6 +174,22 @@ export async function getCachedStravaActivities(
   return (await res.json()) as StravaActivity[];
 }
 
+/**
+ * Détecte une activité de musculation côté Strava (souvent enregistrée par une
+ * montre/bracelet : `sport_type` = WeightTraining, Crossfit, HIIT…). Liftosaur
+ * étant la source de vérité pour la muscu, ces activités sont filtrées à la
+ * synchro (§3.3) pour éviter les doublons.
+ */
+export function isStravaStrength(a: StravaActivity): boolean {
+  const type = (a.sport_type || a.type || "").toLowerCase();
+  return (
+    type.includes("weight") ||
+    type.includes("crossfit") ||
+    type.includes("hiit") ||
+    type === "workout"
+  );
+}
+
 /** Normalise une activité Strava vers le modèle miroir (§1.3/1.4/1.5). */
 export function normalizeStravaActivity(a: StravaActivity) {
   const type = (a.sport_type || a.type || "").toLowerCase();
@@ -182,6 +198,7 @@ export function normalizeStravaActivity(a: StravaActivity) {
   else if (type.includes("swim")) sport = "swim";
   else if (type.includes("ride") || type.includes("bike") || type.includes("cycl"))
     sport = "ride";
+  else if (isStravaStrength(a)) sport = "strength";
   return {
     id: `strava:${a.id}`,
     source: "strava" as const,

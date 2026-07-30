@@ -3,12 +3,19 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { db, ensureSchema } from "@/lib/db";
-import { checkins, coachAdvices, profile, workouts } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import {
+  checkins,
+  coachAdvices,
+  exerciseSets,
+  profile,
+  workouts,
+} from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
 import { TAG_LIFTOSAUR, TAG_STRAVA } from "@/lib/cache-tags";
 import {
   getCachedStravaActivities,
   getValidStravaToken,
+  isStravaStrength,
   normalizeStravaActivity,
 } from "@/lib/strava";
 import {
@@ -18,6 +25,7 @@ import {
 } from "@/lib/liftosaur";
 import { normalizeSwimImport, parseFitSwim } from "@/lib/fit";
 import { upsertWorkouts } from "@/lib/sync";
+import { storeExerciseSetsFor } from "@/lib/exercises";
 import { generateGlobalReview, generatePostSessionAdvice } from "@/lib/coach";
 
 /**
@@ -41,7 +49,13 @@ export async function syncData(force = false) {
       strava.token,
       strava.athleteId,
     );
-    normalized.push(...activities.map(normalizeStravaActivity));
+    // On ignore la muscu enregistrée par la montre côté Strava : Liftosaur est
+    // la source de vérité pour la muscu, sinon on aurait des doublons.
+    normalized.push(
+      ...activities
+        .filter((a) => !isStravaStrength(a))
+        .map(normalizeStravaActivity),
+    );
   }
 
   if (liftosaurConfigured()) {
@@ -51,7 +65,19 @@ export async function syncData(force = false) {
     normalized.push(...lifts.map(normalizeLiftosaurWorkout));
   }
 
+  // Purge des séances de muscu Strava éventuellement stockées lors d'une synchro
+  // antérieure (avant ce filtrage) — pour repartir propre, Liftosaur faisant foi.
+  await purgeStravaStrength();
+
   const inserted = await upsertWorkouts(normalized);
+
+  // Détail des exercices (poids par exercice) pour les nouvelles séances muscu,
+  // afin d'alimenter la page Progression.
+  try {
+    await storeExerciseSetsFor(inserted);
+  } catch {
+    // dérivé optionnel : ne fait pas échouer la synchro.
+  }
 
   // Mode A pour chaque nouvelle séance détectée (§3.1).
   for (const w of inserted) {
@@ -64,7 +90,26 @@ export async function syncData(force = false) {
 
   revalidatePath("/");
   revalidatePath("/seances");
+  revalidatePath("/progression");
   return { synced: normalized.length, added: inserted.length };
+}
+
+/**
+ * Supprime les séances de muscu importées de Strava (source='strava',
+ * sport='strength') ainsi que leurs avis coach — Liftosaur est la source de
+ * vérité pour la muscu (§3.3). Idempotent : ne fait rien s'il n'y en a pas.
+ */
+async function purgeStravaStrength(): Promise<void> {
+  await ensureSchema();
+  const rows = await db
+    .select({ id: workouts.id })
+    .from(workouts)
+    .where(and(eq(workouts.source, "strava"), eq(workouts.sport, "strength")));
+  for (const { id } of rows) {
+    await db.delete(coachAdvices).where(eq(coachAdvices.workoutId, id));
+    await db.delete(exerciseSets).where(eq(exerciseSets.workoutId, id));
+    await db.delete(workouts).where(eq(workouts.id, id));
+  }
 }
 
 /** Import manuel d'un .fit Swim.com (§2.4), parsing serveur. */
@@ -143,7 +188,9 @@ export async function exportData(): Promise<string> {
 export async function deleteWorkout(id: string) {
   await ensureSchema();
   await db.delete(coachAdvices).where(eq(coachAdvices.workoutId, id));
+  await db.delete(exerciseSets).where(eq(exerciseSets.workoutId, id));
   await db.delete(workouts).where(eq(workouts.id, id));
   revalidatePath("/");
   revalidatePath("/seances");
+  revalidatePath("/progression");
 }

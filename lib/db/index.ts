@@ -38,6 +38,23 @@ export function ensureSchema(): Promise<void> {
           )`,
           `CREATE UNIQUE INDEX IF NOT EXISTS workouts_source_external
              ON workouts (source, external_id)`,
+          `CREATE TABLE IF NOT EXISTS exercise_sets (
+            id TEXT PRIMARY KEY,
+            workout_id TEXT NOT NULL,
+            exercise TEXT NOT NULL,
+            date INTEGER NOT NULL,
+            set_index INTEGER NOT NULL,
+            reps INTEGER,
+            sets INTEGER,
+            weight REAL,
+            unit TEXT,
+            is_warmup INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL DEFAULT (unixepoch())
+          )`,
+          `CREATE INDEX IF NOT EXISTS exercise_sets_exercise_date
+             ON exercise_sets (exercise, date)`,
+          `CREATE INDEX IF NOT EXISTS exercise_sets_workout
+             ON exercise_sets (workout_id)`,
           `CREATE TABLE IF NOT EXISTS coach_advices (
             id TEXT PRIMARY KEY,
             mode TEXT NOT NULL,
