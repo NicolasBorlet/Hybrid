@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getWorkout } from "@/lib/sync";
 import { adviceForWorkout } from "@/lib/coach";
+import { deleteWorkout } from "@/app/actions";
 import {
   fmtDate,
   fmtDistance,
@@ -42,15 +43,18 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <span className="tag">
-          <span className="dot" style={{ background: sportColor(w.sport) }} />
-          {sportLabel(w.sport)}
-        </span>
-        <h1 className="mt-2 text-2xl font-bold">{w.name ?? "Séance"}</h1>
-        <p className="text-xs uppercase tracking-wide" style={{ color: "var(--muted)" }}>
-          source · {w.source.replace("_", " ")}
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <span className="tag">
+            <span className="dot" style={{ background: sportColor(w.sport) }} />
+            {sportLabel(w.sport)}
+          </span>
+          <h1 className="mt-2 text-2xl font-bold">{w.name ?? "Séance"}</h1>
+          <p className="text-xs uppercase tracking-wide" style={{ color: "var(--muted)" }}>
+            source · {w.source.replace("_", " ")}
+          </p>
+        </div>
+        <DeleteButton id={w.id} />
       </div>
 
       <div className="grid grid-cols-3 gap-3">
@@ -86,5 +90,18 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         </pre>
       </details>
     </div>
+  );
+}
+
+function DeleteButton({ id }: { id: string }) {
+  return (
+    <form action={deleteWorkout.bind(null, id)}>
+      <button
+        type="submit"
+        className="rounded border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm text-red-500 hover:bg-red-500/20"
+      >
+        Supprimer
+      </button>
+    </form>
   );
 }
