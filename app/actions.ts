@@ -24,7 +24,7 @@ import {
   normalizeLiftosaurWorkout,
 } from "@/lib/liftosaur";
 import { normalizeSwimImport, parseFitSwim } from "@/lib/fit";
-import { upsertWorkouts } from "@/lib/sync";
+import { dismissWorkout, getWorkout, upsertWorkouts } from "@/lib/sync";
 import { storeExerciseSetsFor } from "@/lib/exercises";
 import { generateGlobalReview, generatePostSessionAdvice } from "@/lib/coach";
 
@@ -184,9 +184,15 @@ export async function exportData(): Promise<string> {
   );
 }
 
-/** Suppression d'une séance (avec ses avis coach associés). */
+/**
+ * Suppression d'une séance (avec ses avis coach + détail exos associés). On pose
+ * un tombstone (source, externalId) pour que la prochaine synchro ne la
+ * réinsère pas depuis la source — sinon le miroir la ferait réapparaître.
+ */
 export async function deleteWorkout(id: string) {
   await ensureSchema();
+  const w = await getWorkout(id);
+  if (w) await dismissWorkout(w);
   await db.delete(coachAdvices).where(eq(coachAdvices.workoutId, id));
   await db.delete(exerciseSets).where(eq(exerciseSets.workoutId, id));
   await db.delete(workouts).where(eq(workouts.id, id));

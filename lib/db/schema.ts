@@ -85,6 +85,20 @@ export const profile = sqliteTable("profile", {
     .default(sql`(unixepoch())`),
 });
 
+/**
+ * Tombstones de séances supprimées manuellement. Comme le modèle est un miroir
+ * lecture seule des sources, une simple suppression serait réinsérée à la
+ * synchro suivante (upsert). On mémorise donc le couple (source, externalId)
+ * supprimé pour que `upsertWorkouts` l'ignore durablement.
+ */
+export const dismissals = sqliteTable("dismissals", {
+  source: text("source").notNull(),
+  externalId: text("external_id").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
 /** Quick check-in récup (sommeil, fatigue, courbatures), §1.1. */
 export const checkins = sqliteTable("checkins", {
   id: text("id").primaryKey(),
