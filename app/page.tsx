@@ -2,9 +2,14 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 import SyncButton from "@/components/SyncButton";
+import TrendChart from "@/components/TrendChart";
 import { listWorkouts } from "@/lib/sync";
 import { listAdvices } from "@/lib/coach";
-import { currentWeekSummary } from "@/lib/aggregates";
+import {
+  currentWeekSummary,
+  sportBreakdown,
+  weeklyVolumeSeries,
+} from "@/lib/aggregates";
 import { getStravaConnection, stravaConfigured } from "@/lib/strava";
 import { liftosaurConfigured } from "@/lib/liftosaur";
 import { coachConfigured } from "@/lib/coach";
@@ -31,6 +36,10 @@ export default function Home() {
 
       <Suspense fallback={<Skeleton h={96} />}>
         <WeekSummary />
+      </Suspense>
+
+      <Suspense fallback={<Skeleton h={300} />}>
+        <Trend />
       </Suspense>
 
       <Suspense fallback={<Skeleton h={70} />}>
@@ -81,6 +90,24 @@ async function WeekSummary() {
           Strava, ou importe un .fit depuis <Link href="/profil" className="underline">Profil</Link>.
         </p>
       )}
+    </div>
+  );
+}
+
+async function Trend() {
+  await connection(); // miroir DB, rendu par requête
+  const items = await listWorkouts();
+  const series = weeklyVolumeSeries(items, 12);
+  const sports = sportBreakdown(series).map((s) => s.sport);
+  return (
+    <div className="card p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Volume — 12 dernières semaines</h2>
+        <span className="text-xs" style={{ color: "var(--muted)" }}>
+          durée hebdo par sport
+        </span>
+      </div>
+      <TrendChart series={series} sports={sports} />
     </div>
   );
 }

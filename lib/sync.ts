@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, ensureSchema } from "@/lib/db";
-import { workouts, type Workout } from "@/lib/db/schema";
+import { dismissals, workouts, type Workout } from "@/lib/db/schema";
 
 type NormalizedWorkout = {
   id: string;
@@ -23,8 +23,11 @@ export async function upsertWorkouts(
   items: NormalizedWorkout[],
 ): Promise<Workout[]> {
   await ensureSchema();
+  // Séances supprimées manuellement : on ne les réinsère pas à la synchro.
+  const dismissed = await dismissedKeys();
   const inserted: Workout[] = [];
   for (const w of items) {
+    if (dismissed.has(dismissalKey(w.source, w.externalId))) continue;
     // Dédup natation cross-source (§3.3) : une nat importée via .fit qui
     // existe déjà sur Strava (même date/durée/sport) est ignorée.
     if (w.source === "swim_fit_import") {
@@ -77,6 +80,50 @@ export async function listWorkouts(sport?: string): Promise<Workout[]> {
   return sport ? rows.filter((r) => r.sport === sport) : rows;
 }
 
+export type WorkoutPage = {
+  items: Workout[];
+  total: number;
+  page: number; // 1-indexé
+  pageSize: number;
+  pageCount: number;
+};
+
+/**
+ * Liste paginée des séances (page Séances). Pagination côté SQL (LIMIT/OFFSET)
+ * pour rester léger même avec un gros historique — on ne charge que la page
+ * demandée, pas toute la table.
+ */
+export async function listWorkoutsPage(opts: {
+  sport?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<WorkoutPage> {
+  await ensureSchema();
+  const pageSize = Math.max(1, opts.pageSize ?? 20);
+  const where =
+    opts.sport && opts.sport !== "all"
+      ? eq(workouts.sport, opts.sport)
+      : undefined;
+
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(workouts)
+    .where(where);
+  const total = Number(n ?? 0);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, opts.page ?? 1), pageCount);
+
+  const items = await db
+    .select()
+    .from(workouts)
+    .where(where)
+    .orderBy(desc(workouts.date))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+
+  return { items, total, page, pageSize, pageCount };
+}
+
 export async function getWorkout(id: string): Promise<Workout | null> {
   await ensureSchema();
   const rows = await db
@@ -85,4 +132,30 @@ export async function getWorkout(id: string): Promise<Workout | null> {
     .where(eq(workouts.id, id))
     .limit(1);
   return rows[0] ?? null;
+}
+
+function dismissalKey(source: string, externalId: string): string {
+  return `${source}::${externalId}`;
+}
+
+/** Ensemble des couples (source, externalId) supprimés manuellement. */
+async function dismissedKeys(): Promise<Set<string>> {
+  const rows = await db
+    .select({ source: dismissals.source, externalId: dismissals.externalId })
+    .from(dismissals);
+  return new Set(rows.map((r) => dismissalKey(r.source, r.externalId)));
+}
+
+/**
+ * Pose un tombstone pour une séance : la synchro suivante ne la réinsérera pas
+ * depuis la source. Idempotent (clé primaire composite).
+ */
+export async function dismissWorkout(w: Workout): Promise<void> {
+  await ensureSchema();
+  await db
+    .insert(dismissals)
+    .values({ source: w.source, externalId: w.externalId })
+    .onConflictDoNothing({
+      target: [dismissals.source, dismissals.externalId],
+    });
 }

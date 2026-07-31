@@ -80,6 +80,12 @@ export function ensureSchema(): Promise<void> {
             hr_max INTEGER,
             updated_at INTEGER NOT NULL DEFAULT (unixepoch())
           )`,
+          `CREATE TABLE IF NOT EXISTS dismissals (
+            source TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+            PRIMARY KEY (source, external_id)
+          )`,
           `CREATE TABLE IF NOT EXISTS checkins (
             id TEXT PRIMARY KEY,
             date INTEGER NOT NULL,

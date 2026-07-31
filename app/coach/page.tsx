@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import ReviewButton from "@/components/ReviewButton";
+import TrendChart from "@/components/TrendChart";
 import { coachConfigured, listAdvices } from "@/lib/coach";
+import { listWorkouts } from "@/lib/sync";
+import { sportBreakdown, weeklyVolumeSeries } from "@/lib/aggregates";
 import { fmtDate } from "@/lib/format";
 
 export default function CoachPage() {
@@ -24,9 +27,26 @@ export default function CoachPage() {
         </div>
       )}
 
+      <Suspense fallback={<div className="card p-5" style={{ height: 320 }} />}>
+        <TrendPanel />
+      </Suspense>
+
       <Suspense fallback={<p style={{ color: "var(--muted)" }}>Chargement…</p>}>
         <Advices />
       </Suspense>
+    </div>
+  );
+}
+
+async function TrendPanel() {
+  await connection();
+  const items = await listWorkouts();
+  const series = weeklyVolumeSeries(items, 12);
+  const sports = sportBreakdown(series).map((s) => s.sport);
+  return (
+    <div className="card p-5">
+      <h2 className="mb-3 text-lg font-semibold">Tendance de charge</h2>
+      <TrendChart series={series} sports={sports} />
     </div>
   );
 }
